@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import axios from "axios";
 import { isAuthFailure } from "../auth";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import styles from "../assets/BillHtmlPageGemini.module.css"; // Create and use an external CSS file
 import jpLogo from "../assets/jp-logo.svg";
 
@@ -179,7 +179,6 @@ function BillHtmlPageGemini() {
   const [terms] = useState(
     "1. Goods once sold will not be taken back.\n2. Payment in 45 days from bill date.\n3. Subject to Ahmedabad Jurisdiction.",
   );
-  const navigate = useNavigate();
   const billRef = useRef(null);
   const billId = bill?._id;
   const [fittedBillId, setFittedBillId] = useState(null);
@@ -289,7 +288,12 @@ function BillHtmlPageGemini() {
         >
           Save as PDF / Print
         </button>
-        <button className={styles["back-btn"]} onClick={() => navigate(-1)}>
+        <button
+          className={styles["back-btn"]}
+          onClick={() => {
+            window.close();
+          }}
+        >
           Back
         </button>
       </div>

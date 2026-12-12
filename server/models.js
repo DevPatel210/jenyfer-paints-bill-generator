@@ -57,6 +57,8 @@ const billSchema = new mongoose.Schema({
   grandTotal: Number,
   amountInWords: String,
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  // Previous bill snapshots for manual recovery only (not exposed in UI)
+  previousValues: { type: mongoose.Schema.Types.Mixed, default: [], select: false },
 });
 
 export const User = mongoose.model('User', userSchema);

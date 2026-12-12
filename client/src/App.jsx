@@ -34,6 +34,7 @@ function App() {
           {/* <Route path="/register" element={<RegisterPage />} /> */}
           <Route path="/" element={<PrivateRoute><BillsListPage /></PrivateRoute>} />
           <Route path="/bill/new" element={<PrivateRoute><BillFormPage /></PrivateRoute>} />
+          <Route path="/bill/:id/edit" element={<PrivateRoute><BillFormPage /></PrivateRoute>} />
           <Route path="/vendors" element={<PrivateRoute><VendorsPage /></PrivateRoute>} />
           <Route path="/products" element={<PrivateRoute><ProductsPage /></PrivateRoute>} />
         </Route>

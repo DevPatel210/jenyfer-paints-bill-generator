@@ -121,6 +121,7 @@ router.get("/bills", authenticateToken, async (req, res) => {
     filter.invoiceNo = { $regex: `^${financialYear}-` };
   }
   const bills = await Bill.find(filter)
+    .select("-previousValues")
     .sort({ invoiceNo: -1, date: -1 })
     .populate("vendorId")
     .populate("products.productId");
@@ -160,10 +161,80 @@ router.get("/next-invoice-no", authenticateToken, async (req, res) => {
 // Get single bill by ID
 router.get("/bills/:id", authenticateToken, async (req, res) => {
   const bill = await Bill.findById(req.params.id)
+    .select("-previousValues")
     .populate("vendorId")
     .populate("products.productId");
   if (!bill) return res.status(404).json({ message: "Bill not found" });
   res.json(bill);
+});
+
+function snapshotBill(billDoc) {
+  const obj = billDoc.toObject({ depopulate: true });
+  delete obj.previousValues;
+  delete obj.__v;
+  return obj;
+}
+
+function composeInvoiceNo(date, invoiceNo) {
+  if (!invoiceNo) return invoiceNo;
+  const fy = getFinancialYear(date);
+  const invoiceStr = String(invoiceNo);
+  if (invoiceStr.startsWith(`${fy}-`)) return invoiceStr;
+  const numericPart = invoiceStr.includes("-")
+    ? invoiceStr.split("-").pop()
+    : invoiceStr;
+  return `${fy}-${numericPart}`;
+}
+
+router.put("/bills/:id", authenticateToken, async (req, res) => {
+  const bill = await Bill.findById(req.params.id).select("+previousValues");
+  if (!bill) return res.status(404).json({ message: "Bill not found" });
+
+  const updates = { ...req.body };
+  delete updates.previousValues;
+  delete updates.createdBy;
+  delete updates._id;
+  delete updates.__v;
+
+  const nextInvoiceNo = composeInvoiceNo(
+    updates.date || bill.date,
+    updates.invoiceNo ?? bill.invoiceNo
+  );
+
+  if (nextInvoiceNo && nextInvoiceNo !== bill.invoiceNo) {
+    const exists = await Bill.findOne({
+      invoiceNo: nextInvoiceNo,
+      _id: { $ne: bill._id },
+    });
+    if (exists) {
+      return res.status(409).json({
+        message: "Invoice number already exists for this financial year.",
+      });
+    }
+  }
+
+  const previousSnapshot = snapshotBill(bill);
+  const history = [
+    ...(Array.isArray(bill.previousValues) ? bill.previousValues : []),
+    {
+      savedAt: new Date(),
+      savedBy: req.user.id,
+      values: previousSnapshot,
+    },
+  ];
+
+  Object.assign(bill, updates, {
+    invoiceNo: nextInvoiceNo || bill.invoiceNo,
+    previousValues: history,
+  });
+  bill.markModified("previousValues");
+  await bill.save();
+
+  const updated = await Bill.findById(bill._id)
+    .select("-previousValues")
+    .populate("vendorId")
+    .populate("products.productId");
+  res.json(updated);
 });
 
 export default router;

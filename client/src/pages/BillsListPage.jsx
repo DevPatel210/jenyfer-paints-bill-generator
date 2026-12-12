@@ -90,6 +90,12 @@ function BillsListPage() {
               <td>{bill.grandTotal}</td>
               <td>
                 <button
+                  onClick={() => navigate(`/bill/${bill._id}/edit`)}
+                  className="edit-btn"
+                >
+                  Edit
+                </button>
+                <button
                   onClick={() => handleDownload(bill._id)}
                   className="download-btn"
                 >

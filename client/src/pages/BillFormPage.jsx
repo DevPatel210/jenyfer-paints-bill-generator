@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { isAuthFailure } from "../auth";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
 
 // Helper function to format packing values for the dropdown label
@@ -112,11 +112,24 @@ const numberToWords = (num) => {
   return words + " Only";
 };
 
+function toDateInputValue(dateValue) {
+  if (!dateValue) return "";
+  const d = new Date(dateValue);
+  if (Number.isNaN(d.getTime())) return String(dateValue).slice(0, 10);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 function BillFormPage() {
+  const { id } = useParams();
+  const isEdit = Boolean(id);
   const [vendors, setVendors] = useState([]);
   const [products, setProducts] = useState([]);
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [invoiceError, setInvoiceError] = useState("");
+  const [loadingBill, setLoadingBill] = useState(isEdit);
   const [form, setForm] = useState({
     vendorId: "",
     date: "",
@@ -145,6 +158,64 @@ function BillFormPage() {
   }, []);
 
   useEffect(() => {
+    if (!isEdit) return;
+    let cancelled = false;
+    setLoadingBill(true);
+    axios
+      .get(`/bills/${id}`)
+      .then((res) => {
+        if (cancelled) return;
+        const bill = res.data;
+        const numericInvoice = bill.invoiceNo
+          ? bill.invoiceNo.split("-").pop()
+          : "";
+        setInvoiceNumber(numericInvoice);
+        setForm({
+          vendorId: bill.vendorId?._id || bill.vendorId || "",
+          date: toDateInputValue(bill.date),
+          invoiceNo: numericInvoice,
+          transportName: bill.transportName || "",
+          vehicleNo: bill.vehicleNo || "",
+          lrNo: bill.lrNo || "",
+          outsideGujarat: Boolean(bill.igst),
+          products:
+            bill.products?.length > 0
+              ? bill.products.map((p) => ({
+                  productId: p.productId?._id || p.productId || "",
+                  packing: p.packing || "",
+                  qty: p.qty ?? 1,
+                  rate: p.rate ?? 0,
+                  discount: p.discount ?? 0,
+                  amount: p.amount ?? 0,
+                }))
+              : [
+                  {
+                    productId: "",
+                    packing: "",
+                    qty: 1,
+                    rate: 0,
+                    discount: 0,
+                    amount: 0,
+                  },
+                ],
+        });
+      })
+      .catch((error) => {
+        if (!isAuthFailure(error)) {
+          toast.error("Could not load this bill for editing.");
+          navigate("/");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingBill(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, isEdit, navigate]);
+
+  useEffect(() => {
+    if (isEdit) return;
     // Fetch next invoice number when date changes
     let date = new Date();
     if (form.date) {
@@ -156,7 +227,7 @@ function BillFormPage() {
       setInvoiceNumber(inv.split("-")[2] || "");
       setForm((f) => ({ ...f, invoiceNo: inv.split("-")[2] || "" }));
     });
-  }, [form.date]);
+  }, [form.date, isEdit]);
 
   // Removed the problematic useEffect for amount calculation
   // The amount will now be calculated directly in handleProductChange
@@ -237,8 +308,7 @@ function BillFormPage() {
     e.preventDefault();
     setInvoiceError("");
     try {
-      // Compose invoiceNo in backend format
-      await axios.post("/bills", {
+      const payload = {
         ...form,
         invoiceNo: invoiceNumber,
         grandTotal,
@@ -246,8 +316,14 @@ function BillFormPage() {
         cgst,
         sgst,
         igst,
-      });
-      toast.success("Bill generated successfully!");
+      };
+      if (isEdit) {
+        await axios.put(`/bills/${id}`, payload);
+        toast.success("Bill updated successfully!");
+      } else {
+        await axios.post("/bills", payload);
+        toast.success("Bill generated successfully!");
+      }
       navigate("/");
     } catch (error) {
       if (error.response && error.response.status === 409) {
@@ -256,7 +332,11 @@ function BillFormPage() {
             "Invoice number already exists for this financial year."
         );
       } else if (!isAuthFailure(error)) {
-        toast.error("Error generating bill. Please check your inputs.");
+        toast.error(
+          isEdit
+            ? "Error updating bill. Please check your inputs."
+            : "Error generating bill. Please check your inputs."
+        );
       }
       console.error("Error:", error);
     }
@@ -270,7 +350,10 @@ function BillFormPage() {
 
   return (
     <div className="bill-form-container">
-      <h2>Generate Bill</h2>
+      <h2>{isEdit ? "Edit Bill" : "Generate Bill"}</h2>
+      {loadingBill ? (
+        <p>Loading bill...</p>
+      ) : (
       <form onSubmit={handleSubmit} className="bill-form">
         <div className="form-field">
           <label htmlFor="vendor">Vendor:</label>
@@ -352,10 +435,17 @@ function BillFormPage() {
             onChange={(e) => {
               setInvoiceNumber(e.target.value);
               setForm((f) => ({ ...f, invoiceNo: e.target.value }));
+              if (invoiceError) setInvoiceError("");
             }}
             required
+            aria-invalid={Boolean(invoiceError)}
+            style={invoiceError ? { borderColor: "#e74c3c" } : undefined}
           />
-          {invoiceError && <div style={{ color: "red" }}>{invoiceError}</div>}
+          {invoiceError && (
+            <div className="field-error" style={{ color: "#e74c3c", marginTop: "0.4rem" }}>
+              {invoiceError}
+            </div>
+          )}
         </div>
 
         <h3>Products</h3>
@@ -485,8 +575,17 @@ function BillFormPage() {
           <div>Grand Total: {grandTotal.toFixed(2)}</div>
           <div>Amount in Words: {numberToWords(grandTotal)}</div>
         </div>
-        <button type="submit">Generate Bill</button>
+        {invoiceError && (
+          <div
+            className="field-error"
+            style={{ color: "#e74c3c", fontWeight: 600 }}
+          >
+            {invoiceError}
+          </div>
+        )}
+        <button type="submit">{isEdit ? "Update Bill" : "Generate Bill"}</button>
       </form>
+      )}
     </div>
   );
 }
